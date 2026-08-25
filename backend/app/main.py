@@ -1,33 +1,23 @@
 from __future__ import annotations
 import asyncio
 import json
+import os
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
-from .config import (
-    HOST, PORT, DEBUG, DATA_DIR, UPLOADS_DIR, SUPPORTED_LANGUAGES, MAX_FILE_UPLOAD_SIZE,
-)
-from .schemas import (
-    AnalyzeRequest, AnalysisResult, ChatRequest, ChatResponse,
-    ApplyFixRequest, FileUploadResponse, HealthResponse, WebSocketMessage,
-)
-from .analyzers.engine import debug_code, generate_fix_suggestions, summarize_results
-from .languages.detect import detect_language
-from .chat_service import process_chat_message
+from .agent import Agent, AgentStep
+from .agent.memory.store import SessionMemory
 
-app = FastAPI(
-    title="CodeDebug Agent",
-    description="Multi-language code debugging agent with AI-powered analysis",
-    version="1.0.0",
-)
+app = FastAPI(title="CodeDebug Agent", description="Autonomous AI Code Debugging Agent", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,174 +29,177 @@ app.add_middleware(
 
 _start_time = time.time()
 
-connected_clients: dict[str, WebSocket] = {}
+_agent: Agent | None = None
+_sessions: dict[str, SessionMemory] = {}
 
 
-@app.on_event("startup")
-async def startup():
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"CodeDebug Agent started on {HOST}:{PORT}")
+def get_agent() -> Agent:
+    global _agent
+    if _agent is None:
+        api_key = os.getenv("OPENAI_API_KEY", "")
+        model = os.getenv("LLM_MODEL", "gpt-4o")
+        _agent = Agent(api_key=api_key, model=model)
+    return _agent
 
 
-@app.get("/api/health", response_model=HealthResponse)
+def get_session(session_id: str | None = None) -> SessionMemory:
+    if session_id and session_id in _sessions:
+        return _sessions[session_id]
+    sid = session_id or str(uuid.uuid4())[:12]
+    session = SessionMemory(sid)
+    _sessions[sid] = session
+    return session
+
+
+class ChatRequest(BaseModel):
+    message: str
+    session_id: str | None = None
+    code: str | None = None
+    language: str = "auto"
+    file_name: str | None = None
+
+
+class AnalyzeRequest(BaseModel):
+    code: str
+    language: str = "auto"
+    file_name: str | None = None
+
+
+@app.get("/api/health")
 async def health():
-    return HealthResponse(
-        status="ok",
-        version="1.0.0",
-        supported_languages=list(SUPPORTED_LANGUAGES.keys()),
-        uptime_seconds=round(time.time() - _start_time, 1),
-    )
+    agent = get_agent()
+    return {
+        "status": "ok",
+        "version": "2.0.0",
+        "llm_available": agent.llm.available,
+        "llm_model": agent.llm.model,
+        "tools_count": len(agent.tools.list_tools()),
+        "active_sessions": len(_sessions),
+        "uptime_seconds": round(time.time() - _start_time, 1),
+    }
 
 
-@app.post("/api/analyze", response_model=AnalysisResult)
+@app.get("/api/tools")
+async def list_tools():
+    agent = get_agent()
+    return {"tools": agent.tools.list_tools()}
+
+
+@app.get("/api/memory/patterns")
+async def get_patterns(language: str | None = None):
+    agent = get_agent()
+    return {"patterns": agent.memory_store.get_patterns(language)}
+
+
+@app.get("/api/memory/sessions")
+async def get_sessions():
+    agent = get_agent()
+    return {"sessions": agent.memory_store.get_recent_sessions()}
+
+
+@app.post("/api/analyze")
 async def analyze_code(request: AnalyzeRequest):
-    result = debug_code(request.code, request.language, request.file_name)
-    return result
+    agent = get_agent()
+    result = agent.tools.execute("analyze_code", {
+        "code": request.code,
+        "language": request.language,
+        "file_name": request.file_name,
+    })
+    return json.loads(result)
 
 
-@app.post("/api/debug", response_model=AnalysisResult)
-async def debug_endpoint(request: AnalyzeRequest):
-    result = debug_code(request.code, request.language, request.file_name)
-    fixes = generate_fix_suggestions(result, request.code)
-    return result
-
-
-@app.post("/api/chat", response_model=ChatResponse)
+@app.post("/api/chat")
 async def chat(request: ChatRequest):
-    return process_chat_message(request)
+    agent = get_agent()
+    session = get_session(request.session_id)
 
-
-@app.post("/api/upload", response_model=FileUploadResponse)
-async def upload_file(file: UploadFile = File(...)):
-    content = await file.read()
-    if len(content) > MAX_FILE_UPLOAD_SIZE:
-        return JSONResponse(
-            status_code=413,
-            content={"error": f"File too large. Max size: {MAX_FILE_UPLOAD_SIZE} bytes"},
+    if request.code:
+        session.update_context(
+            current_code=request.code,
+            current_language=request.language,
+            current_file=request.file_name,
         )
 
-    file_path = UPLOADS_DIR / file.filename
-    file_path.write_bytes(content)
-
-    language = detect_language(content.decode("utf-8", errors="ignore"), file.filename)
-
-    return FileUploadResponse(
-        file_name=file.filename,
-        language=language,
-        size=len(content),
-        encoding="utf-8",
-    )
+    result = agent.run_sync(request.message, session, request.code, request.language, request.file_name)
+    return result
 
 
-@app.post("/api/upload-and-analyze")
-async def upload_and_analyze(file: UploadFile = File(...)):
-    content = await file.read()
-    if len(content) > MAX_FILE_UPLOAD_SIZE:
-        return JSONResponse(
-            status_code=413,
-            content={"error": f"File too large. Max size: {MAX_FILE_UPLOAD_SIZE} bytes"},
-        )
-
-    code_text = content.decode("utf-8", errors="ignore")
-    language = detect_language(code_text, file.filename)
-    result = debug_code(code_text, language, file.filename)
-    fixes = generate_fix_suggestions(result, code_text)
-
-    return {
-        "file_name": file.filename,
-        "language": language,
-        "analysis": result.model_dump(),
-        "fixes": fixes,
-    }
-
-
-@app.get("/api/languages")
-async def list_languages():
-    return {
-        "languages": {
-            lang: {
-                "extensions": info["extensions"],
-                "analyzer": info["analyzer"],
-            }
-            for lang, info in SUPPORTED_LANGUAGES.items()
-        }
-    }
-
-
-@app.post("/api/analyze/batch")
-async def analyze_batch(files: list[AnalyzeRequest]):
-    results = []
-    for f in files:
-        result = debug_code(f.code, f.language, f.file_name)
-        results.append(result)
-    summary = summarize_results(results)
-    return {
-        "results": [r.model_dump() for r in results],
-        "summary": summary,
-    }
+@app.post("/api/execute")
+async def execute_code(request: AnalyzeRequest):
+    agent = get_agent()
+    result = agent.tools.execute("execute_code", {
+        "code": request.code,
+        "language": request.language or "python",
+    })
+    return json.loads(result)
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     client_id = str(uuid.uuid4())[:8]
-    connected_clients[client_id] = websocket
 
     try:
         await websocket.send_json({
             "type": "connected",
-            "data": {"client_id": client_id, "message": "Connected to CodeDebug Agent"},
+            "data": {"client_id": client_id, "message": "Connected to CodeDebug Agent v2"},
         })
 
         while True:
             data = await websocket.receive_json()
             msg_type = data.get("type", "")
 
-            if msg_type == "analyze":
-                code = data.get("code", "")
+            if msg_type == "chat":
+                agent = get_agent()
+                session = get_session(data.get("session_id"))
+                code = data.get("code")
                 language = data.get("language", "auto")
                 file_name = data.get("file_name")
 
-                await websocket.send_json({"type": "analyzing", "data": {"message": "Analyzing code..."}})
+                if code:
+                    session.update_context(
+                        current_code=code,
+                        current_language=language,
+                        current_file=file_name,
+                    )
 
-                result = debug_code(code, language, file_name)
-                fixes = generate_fix_suggestions(result, code)
+                await websocket.send_json({"type": "status", "data": {"message": "Agent is thinking..."}})
 
-                await websocket.send_json({
-                    "type": "result",
-                    "data": {
-                        "analysis": result.model_dump(),
-                        "fixes": fixes,
-                    },
+                for event in agent.run(data.get("message", ""), session, code, language, file_name):
+                    await websocket.send_json(event)
+                    await asyncio.sleep(0.05)
+
+            elif msg_type == "analyze":
+                agent = get_agent()
+                await websocket.send_json({"type": "status", "data": {"message": "Analyzing..."}})
+                result = agent.tools.execute("analyze_code", {
+                    "code": data.get("code", ""),
+                    "language": data.get("language", "auto"),
+                    "file_name": data.get("file_name"),
                 })
+                await websocket.send_json({"type": "analysis_result", "data": json.loads(result)})
 
-            elif msg_type == "chat":
-                request = ChatRequest(
-                    session_id=data.get("session_id"),
-                    message=data.get("message", ""),
-                    code=data.get("code"),
-                    language=data.get("language", "auto"),
-                    file_name=data.get("file_name"),
-                )
-                response = process_chat_message(request)
-                await websocket.send_json({
-                    "type": "chat_response",
-                    "data": response.model_dump(),
-                })
+            elif msg_type == "tool_execute":
+                agent = get_agent()
+                tool_name = data.get("tool_name", "")
+                tool_args = data.get("arguments", {})
+                result = agent.tools.execute(tool_name, tool_args)
+                await websocket.send_json({"type": "tool_result", "data": json.loads(result)})
 
             elif msg_type == "ping":
                 await websocket.send_json({"type": "pong", "data": {}})
 
     except WebSocketDisconnect:
-        connected_clients.pop(client_id, None)
+        pass
     except Exception:
-        connected_clients.pop(client_id, None)
+        pass
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 
 if FRONTEND_DIR.exists():
-    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets")
+    if (FRONTEND_DIR / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets")
 
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):

@@ -79,6 +79,210 @@ body {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
+.version-badge {
+  background: var(--accent-dim);
+  color: var(--accent);
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.llm-indicator {
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+.llm-indicator.available { background: #22c55e20; color: var(--success); }
+.agent-progress {
+  display: flex;
+  gap: 6px;
+}
+.agent-step-pill {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.agent-steps-container {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0;
+}
+.agent-tool-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  font-size: 12px;
+  animation: slideIn 0.2s ease;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tool-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.tool-icon { font-size: 14px; }
+.tool-name {
+  font-weight: 600;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.tool-step {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.tool-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.tool-code {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+  overflow-x: auto;
+  margin: 4px 0;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.tool-code.error { color: var(--error); }
+.tool-result { margin-top: 4px; }
+.tool-result.success .tool-label { color: var(--success); }
+.tool-result.error .tool-label { color: var(--error); }
+.tool-finding {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 2px 0;
+}
+.tool-error-msg {
+  display: block;
+  font-size: 11px;
+  color: var(--error);
+  margin: 2px 0;
+}
+.tool-pending {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.message-body { max-width: 85%; }
+.message-meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.meta-pill {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+.hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.agent-step-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin-bottom: 8px;
+}
+.step-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.step-number {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-dim);
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+.step-tool {
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+.step-args pre {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+  max-height: 100px;
+  overflow: auto;
+}
+.step-result {
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.step-result.success { background: #22c55e10; border-left: 2px solid var(--success); }
+.step-result.error { background: #ef444410; border-left: 2px solid var(--error); }
+.step-finding {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 2px 0;
+}
+.step-error {
+  color: var(--error);
+  font-size: 11px;
+}
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.tool-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+.tool-icon-lg { font-size: 20px; }
+.tool-name-sm {
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
+.tool-desc {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
 
 .header-center { display: flex; align-items: center; }
 

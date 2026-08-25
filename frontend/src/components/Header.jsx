@@ -1,9 +1,7 @@
 import React from 'react';
+import { TOOL_ICONS } from '../api.js';
 
-export default function Header({ connected, sidebarOpen, onToggleSidebar, analysis }) {
-  const issueCount = analysis ? analysis.total_issues : 0;
-  const errorCount = analysis ? analysis.error_count : 0;
-
+export default function Header({ connected, llmAvailable, sidebarOpen, onToggleSidebar, analysis, agentSteps }) {
   return (
     <header className="app-header">
       <div className="header-left">
@@ -11,23 +9,28 @@ export default function Header({ connected, sidebarOpen, onToggleSidebar, analys
           {sidebarOpen ? '◀' : '▶'}
         </button>
         <div className="logo">
-          <span className="logo-icon">🐛</span>
+          <span className="logo-icon">🤖</span>
           <span className="logo-text">CodeDebug Agent</span>
+          <span className="version-badge">v2</span>
         </div>
       </div>
       <div className="header-center">
-        {analysis && (
-          <div className="header-stats">
-            <span className="stat-pill error">{errorCount} errors</span>
-            <span className="stat-pill warning">{analysis.warning_count} warnings</span>
-            <span className="stat-pill info">{analysis.info_count} info</span>
-            <span className="stat-pill score">Score: {analysis.style_score.toFixed(0)}/100</span>
+        {agentSteps.length > 0 && (
+          <div className="agent-progress">
+            {agentSteps.slice(-3).map((step, i) => (
+              <span key={i} className="agent-step-pill">
+                {TOOL_ICONS[step.tool] || '🔧'} {step.tool}
+                {step.result && (step.result.success !== false ? ' ✓' : ' ✗')}
+              </span>
+            ))}
           </div>
         )}
       </div>
       <div className="header-right">
+        <span className={`llm-indicator ${llmAvailable ? 'available' : ''}`}>
+          {llmAvailable ? '🧠 LLM' : '⚙️ Rules'}
+        </span>
         <span className={`connection-dot ${connected ? 'connected' : ''}`} />
-        <span className="connection-text">{connected ? 'Live' : 'HTTP'}</span>
       </div>
     </header>
   );

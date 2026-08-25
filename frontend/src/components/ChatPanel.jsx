@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { TOOL_ICONS } from '../api.js';
 
 export default function ChatPanel({ messages, onSend, loading }) {
   const [input, setInput] = useState('');
@@ -30,14 +31,8 @@ export default function ChatPanel({ messages, onSend, loading }) {
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/^### (.+)$/gm, '<h4 class="msg-heading">$1</h4>')
       .replace(/^## (.+)$/gm, '<h3 class="msg-heading">$1</h3>')
+      .replace(/^# (.+)$/gm, '<h2 class="msg-heading">$1</h2>')
       .replace(/^- (.+)$/gm, '<li class="msg-list-item">$1</li>')
-      .replace(/(<li[^>]*>.*<\/li>\n?)+/gs, (match) => `<ul class="msg-list">${match}</ul>`)
-      .replace(/\|(.+)\|/g, (match) => {
-        const cells = match.split('|').filter(c => c.trim());
-        if (cells.some(c => c.trim().match(/^[-:]+$/))) return '';
-        return '<tr>' + cells.map(c => `<td>${c.trim()}</td>`).join('') + '</tr>';
-      })
-      .replace(/(<tr>.*<\/tr>\n?)+/gs, (match) => `<table class="msg-table">${match}</table>`)
       .replace(/\n\n/g, '<br/><br/>')
       .replace(/\n/g, '<br/>');
     return html;
@@ -46,23 +41,81 @@ export default function ChatPanel({ messages, onSend, loading }) {
   return (
     <div className="chat-panel">
       <div className="chat-messages">
-        {messages.map((msg, i) => (
-          <div key={i} className={`chat-message ${msg.role}`}>
-            <div className="message-avatar">
-              {msg.role === 'user' ? '👤' : '🐛'}
+        {messages.map((msg, i) => {
+          if (msg.type === 'agent_steps') {
+            return (
+              <div key={i} className="agent-steps-container">
+                {(msg.toolCalls || []).map((tc, j) => (
+                  <div key={j} className="agent-tool-card">
+                    <div className="tool-header">
+                      <span className="tool-icon">{TOOL_ICONS[tc.tool] || '🔧'}</span>
+                      <span className="tool-name">{tc.tool}</span>
+                      <span className="tool-step">Step {tc.step}</span>
+                    </div>
+                    {tc.arguments && Object.keys(tc.arguments).length > 0 && (
+                      <div className="tool-args">
+                        <span className="tool-label">Input:</span>
+                        <pre className="tool-code">
+                          {JSON.stringify(tc.arguments, null, 2).slice(0, 500)}
+                        </pre>
+                      </div>
+                    )}
+                    {tc.result && (
+                      <div className={`tool-result ${tc.result.success !== false ? 'success' : 'error'}`}>
+                        <span className="tool-label">
+                          Result: {tc.result.success !== false ? '✓ Success' : '✗ Error'}
+                        </span>
+                        {tc.result.issues && (
+                          <span className="tool-finding">
+                            Found {tc.result.issues.length} issues
+                          </span>
+                        )}
+                        {tc.result.error && (
+                          <span className="tool-error-msg">{tc.result.error}</span>
+                        )}
+                        {tc.result.stdout && (
+                          <pre className="tool-code">{tc.result.stdout.slice(0, 300)}</pre>
+                        )}
+                      </div>
+                    )}
+                    {!tc.result && (
+                      <div className="tool-pending">
+                        <span className="dot-pulse"></span> Executing...
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          }
+
+          return (
+            <div key={i} className={`chat-message ${msg.role}`}>
+              <div className="message-avatar">
+                {msg.role === 'user' ? '👤' : '🤖'}
+              </div>
+              <div className="message-body">
+                <div
+                  className="message-content"
+                  dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }}
+                />
+                {msg.metadata && (
+                  <div className="message-meta">
+                    {msg.metadata.steps > 0 && <span className="meta-pill">🔧 {msg.metadata.steps} tool calls</span>}
+                    {msg.metadata.totalIssues > 0 && <span className="meta-pill">🐛 {msg.metadata.totalIssues} issues</span>}
+                    {msg.metadata.fixesApplied > 0 && <span className="meta-pill">✅ {msg.metadata.fixesApplied} fixes</span>}
+                  </div>
+                )}
+              </div>
             </div>
-            <div
-              className="message-content"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }}
-            />
-          </div>
-        ))}
+          );
+        })}
         {loading && (
           <div className="chat-message assistant">
-            <div className="message-avatar">🐛</div>
+            <div className="message-avatar">🤖</div>
             <div className="message-content thinking">
               <span className="dot-pulse"></span>
-              <span>Analyzing code...</span>
+              <span>Agent is thinking...</span>
             </div>
           </div>
         )}
@@ -73,25 +126,20 @@ export default function ChatPanel({ messages, onSend, loading }) {
           type="file"
           ref={fileRef}
           style={{ display: 'none' }}
-          accept=".py,.js,.jsx,.ts,.tsx,.java,.cpp,.cc,.cxx,.c,.h,.hpp,.go,.rs,.rb,.php,.sh,.sql,.html,.css,.json,.yaml,.yml,.md"
           onChange={(e) => {
-            const file = e.target.files[0];
-            if (file) {
+            if (e.target.files[0]) {
+              const file = e.target.files[0];
               const reader = new FileReader();
               reader.onload = () => {
-                onSend(`Analyze this ${file.name}:\n\`\`\`\n${reader.result}\n\`\`\``);
+                setCode?.(reader.result);
+                onSend(`Debug this file: ${file.name}\n\`\`\`\n${reader.result}\n\`\`\``);
               };
               reader.readAsText(file);
               e.target.value = '';
             }
           }}
         />
-        <button
-          type="button"
-          className="chat-attach-btn"
-          onClick={() => fileRef.current?.click()}
-          title="Upload file"
-        >
+        <button type="button" className="chat-attach-btn" onClick={() => fileRef.current?.click()} title="Upload file">
           📎
         </button>
         <textarea
@@ -99,15 +147,11 @@ export default function ChatPanel({ messages, onSend, loading }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Paste code or ask a question..."
+          placeholder="Describe your bug or paste code..."
           rows={2}
           disabled={loading}
         />
-        <button
-          type="submit"
-          className="chat-send-btn"
-          disabled={!input.trim() || loading}
-        >
+        <button type="submit" className="chat-send-btn" disabled={!input.trim() || loading}>
           {loading ? '⏳' : '▶'}
         </button>
       </form>

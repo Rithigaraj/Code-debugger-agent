@@ -16,18 +16,15 @@ async function request(method, path, body = null) {
 
 export const api = {
   health: () => request('GET', '/health'),
-  languages: () => request('GET', '/languages'),
+  tools: () => request('GET', '/tools'),
   analyze: (code, language, file_name) =>
     request('POST', '/analyze', { code, language, file_name }),
   chat: (message, code, language, file_name, session_id) =>
     request('POST', '/chat', { message, code, language, file_name, session_id }),
-  uploadAndAnalyze: async (file) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`${API_BASE}/upload-and-analyze`, { method: 'POST', body: form });
-    if (!res.ok) throw new Error('Upload failed');
-    return res.json();
-  },
+  execute: (code, language) =>
+    request('POST', '/execute', { code, language }),
+  patterns: (language) => request('GET', `/memory/patterns${language ? `?language=${language}` : ''}`),
+  sessions: () => request('GET', '/memory/sessions'),
 };
 
 export function createWebSocket() {
@@ -65,11 +62,16 @@ export const SEVERITY_COLORS = {
   hint: '#6b7280',
 };
 
-export const SEVERITY_BG = {
-  critical: '#fef2f2',
-  error: '#fff7ed',
-  warning: '#fefce8',
-  info: '#eff6ff',
-  style: '#f5f3ff',
-  hint: '#f9fafb',
+export const TOOL_ICONS = {
+  analyze_code: '🔍',
+  run_pylint: '🐍',
+  run_command: '⚡',
+  run_python: '🐍',
+  run_node: '📦',
+  execute_code: '▶️',
+  read_file: '📖',
+  write_file: '✏️',
+  list_directory: '📁',
+  search_code: '🔎',
+  get_runtime_error_info: '🐛',
 };
